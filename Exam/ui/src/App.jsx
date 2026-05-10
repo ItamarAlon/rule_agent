@@ -37,6 +37,7 @@ export default function App() {
   const [inputChecked, setInputChecked] = useState(false)
   const [loading, setLoading] = useState(false)
   const [applyStatus, setApplyStatus] = useState('')
+  const [panelVisible, setPanelVisible] = useState(false)
 
   const ruleText = buildRuleText(clauses, action)
 
@@ -52,6 +53,7 @@ export default function App() {
     setMatches([])
     setInputChecked(false)
     setApplyStatus('')
+    setPanelVisible(false)
     try {
       const res = await fetch(`${API_BASE}/check-rule`, {
         method: 'POST',
@@ -61,6 +63,7 @@ export default function App() {
       const data = await res.json()
       setSummary(data.summary)
       setMatches(data.matches.map(m => ({ ...m, checked: true })))
+      setPanelVisible(!data.summary.includes('already exists'))
     } catch {
       setSummary('Error: could not connect to backend.')
     } finally {
@@ -105,7 +108,7 @@ export default function App() {
     }
   }
 
-  const showSelectionPanel = matches.length > 0
+  const showSelectionPanel = panelVisible
 
   return (
     <div className="app">
@@ -201,28 +204,34 @@ export default function App() {
             </div>
           </label>
 
-          <div className="divider" />
+          {matches.length > 0 ? (
+            <>
+              <div className="divider" />
 
-          {/* Matched rules */}
-          {matches.map((m, i) => (
-            <label key={i} className="rule-row">
-              <input type="checkbox" checked={m.checked} onChange={() => toggleMatch(i)} />
-              <div className="rule-info">
-                <span
-                  className="cat-badge"
-                  style={{ background: CAT_COLORS[m.categorization] ?? '#6366f1', color: '#111' }}
-                >
-                  {m.categorization}
-                </span>
-                <span className="rule-text">{m.text}</span>
-                <span className="rule-reason">{m.reason}</span>
-              </div>
-            </label>
-          ))}
+              {/* Matched rules */}
+              {matches.map((m, i) => (
+                <label key={i} className="rule-row">
+                  <input type="checkbox" checked={m.checked} onChange={() => toggleMatch(i)} />
+                  <div className="rule-info">
+                    <span
+                      className="cat-badge"
+                      style={{ background: CAT_COLORS[m.categorization] ?? '#6366f1', color: '#111' }}
+                    >
+                      {m.categorization}
+                    </span>
+                    <span className="rule-text">{m.text}</span>
+                    <span className="rule-reason">{m.reason}</span>
+                  </div>
+                </label>
+              ))}
+            </>
+          ) : (
+            <p className="hint" style={{ marginTop: '0.25rem' }}>No similar rules found in the database.</p>
+          )}
 
           <div className="btn-row" style={{ marginTop: '1rem' }}>
             <button className="primary-btn" onClick={applySelection}>Confirm selection</button>
-            <button className="ghost-btn" onClick={() => { setMatches([]); setSummary('') }}>Cancel</button>
+            <button className="ghost-btn" onClick={() => { setMatches([]); setSummary(''); setPanelVisible(false) }}>Cancel</button>
           </div>
           {applyStatus && <p className="apply-status">{applyStatus}</p>}
         </section>
