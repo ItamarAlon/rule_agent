@@ -32,14 +32,18 @@ class State(TypedDict):
 # ---------------------------------------------------------------------------
 
 def _parse_result(raw: str) -> list[dict]:
-    # Try every code block and return the first one that is a JSON array
+    collected = []
     for match in re.finditer(r"```(?:json)?\s*([\s\S]*?)\s*```", raw):
         try:
             data = json.loads(match.group(1))
             if isinstance(data, list):
-                return data
+                return data          # array in a code block — ideal case
+            if isinstance(data, dict):
+                collected.append(data)   # single object per code block
         except json.JSONDecodeError:
             continue
+    if collected:
+        return collected
     # Fall back: try parsing the whole string
     try:
         data = json.loads(raw)
@@ -158,7 +162,7 @@ if __name__ == "__main__":
         # Opposite — flipped action of r007
         {"text": "if driver_country is france then decline", "action": "decline"},
         # High severity — r002 covers range [3,4]; this is a subset [3,3]
-        {"text": "if risk_zone in_range [3, 3] then approve_standard", "action": "approve_standard"},
+        {"text": "if driver_country is israel then decline", "action": "decline"},
         # Low severity — broader than r015 (commercial_heavy)
         {"text": "if vehicle_class is heavy then decline", "action": "decline"}
     ]

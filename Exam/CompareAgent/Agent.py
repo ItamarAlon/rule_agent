@@ -39,8 +39,8 @@ Use the check_range tool to check if the range is a subset of another range.
 Pass the two ranges as separate start/end integers: check_range(range1_start, range1_end, range2_start, range2_end).
 If you need to compare a single number to a range, treat it as a range of [number, number]. (for example, "5 in_range [4, 6]" → check_range(5, 5, 4, 6)).
 
-You should return the categorization of each rule in the list in a JSON format.
-The JSON should have the following format:
+You should return the categorization of each rule in the list as a single JSON array.
+Each element of the array should have the following format:
 {
     "rule": {{
         "text": str,
@@ -49,6 +49,12 @@ The JSON should have the following format:
     "categorization": "Exact Match" | "High Severity Match" | "Low Severity Match" | "Opposite Rule" | "No Match",
     "reason": str
 }
+
+Return ALL rules in one JSON array, like:
+[
+  {{ "rule": {{"text": "...", "action": "..."}}, "categorization": "...", "reason": "..." }},
+  {{ "rule": {{"text": "...", "action": "..."}}, "categorization": "...", "reason": "..." }}
+]
 """
 
 @tool
