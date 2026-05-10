@@ -1,4 +1,4 @@
-from Agent import Agent
+from .Agent import Agent
 import asyncio
 import inspect
 #from langchain.agents import create_agent

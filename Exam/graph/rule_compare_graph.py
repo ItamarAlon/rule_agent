@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Optional
+
+_EXAM_DIR = Path(__file__).resolve().parent.parent   # Exam/
+_ROOT = _EXAM_DIR.parent                             # repo root
+sys.path.insert(0, str(_ROOT))                       # agent_wrap, get_key, etc.
+sys.path.insert(0, str(_EXAM_DIR / "embedding"))     # embed_rules
+sys.path.insert(0, str(_EXAM_DIR))                   # CompareAgent
+
+from typing_extensions import TypedDict
+from langgraph.graph import StateGraph, START, END
+
+from embedding.embed_rules import get_rules_retriever
+from CompareAgent.Agent import CompareAgent
+
+
+class State(TypedDict):
+    rule: dict
+    retrieved_rules: list[dict]
+    result: str
+    final_output: str
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _parse_result(raw: str) -> list[dict]:
+    # Try every code block and return the first one that is a JSON array
+    for match in re.finditer(r"```(?:json)?\s*([\s\S]*?)\s*```", raw):
+        try:
+            data = json.loads(match.group(1))
+            if isinstance(data, list):
+                return data
+        except json.JSONDecodeError:
+            continue
+    # Fall back: try parsing the whole string
+    try:
+        data = json.loads(raw)
+        return data if isinstance(data, list) else [data]
+    except json.JSONDecodeError:
+        return []
+
+
+# ---------------------------------------------------------------------------
+# Nodes
+# ---------------------------------------------------------------------------
+
+def retrieve(state: State) -> dict:
+    retriever = get_rules_retriever(k=10)
+    matches = retriever.retrieve(state["rule"])
+    return {
+        "retrieved_rules": [
+            {"text": m.text, "action": m.action} for m in matches
+        ]
+    }
+
+
+def compare(state: State) -> dict:
+    agent = CompareAgent()
+    result = agent.run(
+        input_rule=state["rule"],
+        rules_to_compare=state["retrieved_rules"],
+    )
+    return {"result": result}
+
+
+def _cat(item: dict) -> str:
+    return item.get("categorization", "").lower()
+
+
+def evaluate(state: State) -> dict:
+    items = _parse_result(state["result"])
+
+    if not items:
+        return {"final_output": state["result"]}
+
+    # Exact match — nothing to add, rule already exists
+    for item in items:
+        if "exact" in _cat(item):
+            rule = item.get("rule", {})
+            return {"final_output": f'Rule already exists: "{rule.get("text", "")}". No changes needed.'}
+
+    # Collect all non-"No Match" items for the full summary
+    relevant = [item for item in items if "no match" not in _cat(item)]
+
+    lines = []
+
+    for item in relevant:
+        cat = item.get("categorization", "Unknown")
+        rule = item.get("rule", {})
+        reason = item.get("reason", "")
+        line = f'  [{cat}] "{rule.get("text", "")}" — {reason}'
+
+        if "opposite" in _cat(item):
+            line += "\n  → Do you want to replace the input rule with this rule?"
+        elif "high severity" in _cat(item) or "low severity" in _cat(item):
+            line += "\n  → Do you want to replace the input rule with this rule?"
+
+        lines.append(line)
+
+    if not lines:
+        return {"final_output": "No matching rules found."}
+
+    return {"final_output": "Comparison results:\n" + "\n\n".join(lines)}
+
+
+# ---------------------------------------------------------------------------
+# Graph
+# ---------------------------------------------------------------------------
+
+graph = (
+    StateGraph(State)
+    .add_node("retrieve", retrieve)
+    .add_node("compare", compare)
+    .add_node("evaluate", evaluate)
+    .add_edge(START, "retrieve")
+    .add_edge("retrieve", "compare")
+    .add_edge("compare", "evaluate")
+    .add_edge("evaluate", END)
+    .compile()
+)
+
+
+# ---------------------------------------------------------------------------
+# Demo
+# ---------------------------------------------------------------------------
+
+if __name__ == "__main__":
+    _RULES_FILE = _ROOT / "_Task_" / "insurance_rules_dummy_100.jsonl"
+
+    all_rules: list[dict] = []
+    with open(_RULES_FILE, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                all_rules.append(json.loads(line))
+
+    test_rules = [
+        # Exact match — identical to r001
+        {"text": "if risk_zone in_range [1, 2] then decline", "action": "decline"},
+        # Opposite — flipped action of r007
+        {"text": "if driver_country is france then decline", "action": "decline"},
+        # High severity — r002 covers range [3,4]; this is a subset [3,3]
+        {"text": "if risk_zone in_range [3, 3] then approve_standard", "action": "approve_standard"},
+        # Low severity — broader than r015 (commercial_heavy)
+        {"text": "if vehicle_class is heavy then decline", "action": "decline"}
+    ]
+
+    for rule in test_rules:
+        print(f"\n{'=' * 60}")
+        print(f"Input: {rule['text']}")
+        print("=" * 60)
+        result = graph.invoke({"rule": rule, "retrieved_rules": [], "result": "", "final_output": ""})
+        print(result["final_output"])

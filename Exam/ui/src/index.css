@@ -1,0 +1,2 @@
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #13151c; color: #dde1f0; font-family: system-ui, sans-serif; }

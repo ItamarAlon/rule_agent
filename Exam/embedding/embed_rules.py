@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from dotenv import load_dotenv
 from openai import OpenAI
 from pgvector.psycopg import register_vector
 
-__all__ = ["get_rules_retriever", "embed_rules_file"]
+__all__ = ["get_rules_retriever", "embed_rules_file", "embed_single_rule"]
 
 _DIR = Path(__file__).resolve().parent.parent
 
@@ -197,6 +198,53 @@ def _ensure_table(conn: psycopg.Connection, dim: int) -> None:
 # ---------------------------------------------------------------------------
 # Public factory
 # ---------------------------------------------------------------------------
+
+def embed_single_rule(rule: dict) -> str:
+    """Embed a single rule dict (structure: {text, action, tags}) into pgVector.
+    A unique id is generated automatically. Returns the generated rule_id.
+    """
+    rule_id = f"rule_{uuid.uuid4().hex[:8]}"
+    cfg = _load_config()
+    client = _make_client(cfg)
+
+    with psycopg.connect(**cfg["db"]) as conn:
+        with conn.cursor() as cur:
+            cur.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+        conn.commit()
+        register_vector(conn)
+        _ensure_table(conn, cfg["embedding_dim"])
+
+        emb = client.embeddings.create(
+            model=cfg["embedding_model"], input=rule["text"]
+        ).data[0].embedding
+
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO rule_embeddings
+                    (rule_id, text, action, tags, content_hash, embedding)
+                VALUES (%s, %s, %s, %s::jsonb, %s, %s)
+                ON CONFLICT (rule_id) DO UPDATE
+                    SET text         = EXCLUDED.text,
+                        action       = EXCLUDED.action,
+                        tags         = EXCLUDED.tags,
+                        content_hash = EXCLUDED.content_hash,
+                        embedding    = EXCLUDED.embedding;
+                """,
+                (
+                    rule_id,
+                    rule["text"],
+                    rule["action"],
+                    json.dumps(rule.get("tags", [])),
+                    _content_hash(rule["text"]),
+                    _to_vector_literal(emb),
+                ),
+            )
+        conn.commit()
+
+    print(f"Embedded rule {rule_id}: {rule['text']}")
+    return rule_id
+
 
 def embed_rules_file(path: str | Path) -> None:
     """Embed a JSONL rules file (structure: {id, text, action, tags}) into pgVector."""
