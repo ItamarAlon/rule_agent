@@ -171,7 +171,6 @@ def _load_rules(path: Path) -> list[dict]:
 
 def _ensure_table(conn: psycopg.Connection, dim: int) -> None:
     with conn.cursor() as cur:
-        cur.execute("CREATE EXTENSION IF NOT EXISTS vector;")
         cur.execute(
             f"""
             CREATE TABLE IF NOT EXISTS rule_embeddings (
@@ -211,6 +210,9 @@ def embed_rules_file(path: str | Path) -> None:
     print(f"Loaded {len(rules)} rules from {rules_path}")
 
     with psycopg.connect(**cfg["db"]) as conn:
+        with conn.cursor() as cur:
+            cur.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+        conn.commit()
         register_vector(conn)
         _ensure_table(conn, cfg["embedding_dim"])
 
