@@ -22,7 +22,7 @@ Runs everything (Postgres, embedder, backend, frontend) in one command.
 docker compose up --build
 ```
 
-The compose file expects `Exam/.env` to exist (see [Environment](#environment) below).  
+The compose file expects `Exam/.env` to exist — copy `.env.example` and fill in your API key (see [Environment](#1-environment) below).  
 After the embedder finishes, open **http://localhost:3000**.
 
 To tear down and remove volumes:
@@ -43,17 +43,19 @@ docker compose down -v
 
 ### 1. Environment
 
-Create `Exam/.env`:
+Copy the example file and fill in your values:
+
+```bash
+cp Exam/.env.example Exam/.env
+```
+
+Then edit `Exam/.env` — at minimum set one API key:
 
 ```env
-OPENROUTER_API_KEY=sk-or-...   # or use OPENAI_API_KEY=sk-...
-
-PG_HOST=127.0.0.1
-PG_PORT=5436
-PG_USER=rules_user
-PG_PASSWORD=rules_pass
-PG_DATABASE=rules_db
+OPENROUTER_API_KEY=sk-or-...   # or OPENAI_API_KEY=sk-...
 ```
+
+The default DB values match the Docker Compose setup and work out of the box for local dev.
 
 ### 2. Install Python dependencies
 
