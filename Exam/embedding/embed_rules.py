@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -53,10 +54,10 @@ class RulesRetriever:
     def _query_text(self, rule: str | dict) -> str:
         if isinstance(rule, dict):
             text = rule.get("text", "")
-            action = rule.get("action", "")
-            if text and action:
-                return f"{text} then {action}"
-            return text or action or json.dumps(rule)
+            # Strip the action from the text so retrieval is condition-only.
+            # This ensures opposite-action rules rank equally by condition similarity.
+            condition = re.split(r"\s+then\s+", text, maxsplit=1)[0] if text else ""
+            return condition or text or json.dumps(rule)
         return rule
 
     def retrieve(self, rule: str | dict, k: int | None = None) -> list[RuleMatch]:
