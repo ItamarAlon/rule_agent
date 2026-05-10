@@ -95,13 +95,14 @@ class CompareAgent:
             temperature=0.2,
             base_url="https://openrouter.ai/api/v1",
             api_key=get_openrouter_api_key(),
+            timeout=60,
         )
 
         self.agent = AgentBuilder(
             model=self.model,
             system_prompt=SYSTEM_PROMPT,
             tools=[check_list, check_range]
-        ).build()
+        ).limited(run_limit=30).build()
 
     def run(self, input_rule: str, rules_to_compare: list[str]) -> dict:
         return self.agent.run(f"Input rule: {input_rule}\nRules to compare: {rules_to_compare}")

@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 from openai import OpenAI
 from pgvector.psycopg import register_vector
 
-__all__ = ["get_rules_retriever", "embed_rules_file", "embed_single_rule"]
+__all__ = ["get_rules_retriever", "embed_rules_file", "embed_single_rule", "delete_rule"]
 
 _DIR = Path(__file__).resolve().parent.parent
 
@@ -246,8 +246,29 @@ def embed_single_rule(rule: dict) -> str:
     return rule_id
 
 
+def delete_rule(rule_id: str) -> None:
+    """Remove a rule from pgVector by its rule_id."""
+    cfg = _load_config()
+    with psycopg.connect(**cfg["db"]) as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM rule_embeddings WHERE rule_id = %s;", (rule_id,))
+        conn.commit()
+    print(f"Deleted rule {rule_id}")
+
+
+def _existing_rule_ids(conn: psycopg.Connection, ids: list[str]) -> set[str]:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT rule_id FROM rule_embeddings WHERE rule_id = ANY(%s);",
+            (ids,),
+        )
+        return {row[0] for row in cur.fetchall()}
+
+
 def embed_rules_file(path: str | Path) -> None:
-    """Embed a JSONL rules file (structure: {id, text, action, tags}) into pgVector."""
+    """Embed a JSONL rules file (structure: {id, text, action, tags}) into pgVector.
+    Rules whose rule_id is already in the DB are skipped.
+    """
     rules_path = Path(path).resolve()
     if not rules_path.exists():
         raise FileNotFoundError(f"File not found: {rules_path}")
@@ -264,9 +285,17 @@ def embed_rules_file(path: str | Path) -> None:
         register_vector(conn)
         _ensure_table(conn, cfg["embedding_dim"])
 
-        print(f"Embedding {len(rules)} rules...")
+        all_ids = [r["id"] for r in rules]
+        already_embedded = _existing_rule_ids(conn, all_ids)
+        to_embed = [r for r in rules if r["id"] not in already_embedded]
+
+        if not to_embed:
+            print(f"All {len(rules)} rules already embedded. Skipping.")
+            return
+
+        print(f"{len(already_embedded)} already embedded, embedding {len(to_embed)} new rules...")
         with conn.cursor() as cur:
-            for i, rule in enumerate(rules, 1):
+            for i, rule in enumerate(to_embed, 1):
                 emb = client.embeddings.create(
                     model=cfg["embedding_model"], input=rule["text"]
                 ).data[0].embedding
@@ -276,12 +305,7 @@ def embed_rules_file(path: str | Path) -> None:
                     INSERT INTO rule_embeddings
                         (rule_id, text, action, tags, content_hash, embedding)
                     VALUES (%s, %s, %s, %s::jsonb, %s, %s)
-                    ON CONFLICT (rule_id) DO UPDATE
-                        SET text         = EXCLUDED.text,
-                            action       = EXCLUDED.action,
-                            tags         = EXCLUDED.tags,
-                            content_hash = EXCLUDED.content_hash,
-                            embedding    = EXCLUDED.embedding;
+                    ON CONFLICT (rule_id) DO NOTHING;
                     """,
                     (
                         rule["id"],
@@ -292,11 +316,11 @@ def embed_rules_file(path: str | Path) -> None:
                         _to_vector_literal(emb),
                     ),
                 )
-                if i % 20 == 0 or i == len(rules):
-                    print(f"  {i}/{len(rules)} done")
+                if i % 20 == 0 or i == len(to_embed):
+                    print(f"  {i}/{len(to_embed)} done")
         conn.commit()
 
-    print(f"\nDone. {len(rules)} rules embedded into rule_embeddings.")
+    print(f"\nDone. {len(to_embed)} new rules embedded ({len(already_embedded)} skipped).")
 
 
 def get_rules_retriever(k: int = 5) -> RulesRetriever:

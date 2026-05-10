@@ -24,6 +24,7 @@ class State(TypedDict):
     retrieved_rules: list[dict]
     result: str
     final_output: str
+    matches: list[dict]   # structured list for the UI checkbox panel
 
 
 # ---------------------------------------------------------------------------
@@ -52,7 +53,7 @@ def _parse_result(raw: str) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 def retrieve(state: State) -> dict:
-    retriever = get_rules_retriever(k=10)
+    retriever = get_rules_retriever(k=5)
     matches = retriever.retrieve(state["rule"])
     return {
         "retrieved_rules": [
@@ -78,36 +79,46 @@ def evaluate(state: State) -> dict:
     items = _parse_result(state["result"])
 
     if not items:
-        return {"final_output": state["result"]}
+        return {"final_output": state["result"], "matches": []}
 
-    # Exact match — nothing to add, rule already exists
+    # Exact match — rule already exists, nothing to add
     for item in items:
         if "exact" in _cat(item):
             rule = item.get("rule", {})
-            return {"final_output": f'Rule already exists: "{rule.get("text", "")}". No changes needed.'}
+            return {
+                "final_output": f'Rule already exists: "{rule.get("text", "")}". No changes needed.',
+                "matches": [],
+            }
 
-    # Collect all non-"No Match" items for the full summary
+    # Collect all non-"No Match" items
     relevant = [item for item in items if "no match" not in _cat(item)]
 
-    lines = []
+    if not relevant:
+        return {"final_output": "No matching rules found.", "matches": []}
 
-    for item in relevant:
-        cat = item.get("categorization", "Unknown")
-        rule = item.get("rule", {})
-        reason = item.get("reason", "")
-        line = f'  [{cat}] "{rule.get("text", "")}" — {reason}'
+    # Build structured matches list for the UI
+    matches = [
+        {
+            "rule_id": item.get("rule_id"),          # may be None for retrieved rules
+            "text": item.get("rule", {}).get("text", ""),
+            "action": item.get("rule", {}).get("action", ""),
+            "categorization": item.get("categorization", "Unknown"),
+            "reason": item.get("reason", ""),
+            "checked": True,                          # existing rules are kept by default
+        }
+        for item in relevant
+    ]
 
-        if "opposite" in _cat(item):
-            line += "\n  → Do you want to replace the input rule with this rule?"
-        elif "high severity" in _cat(item) or "low severity" in _cat(item):
-            line += "\n  → Do you want to replace the input rule with this rule?"
+    # Text summary
+    lines = [
+        f'  [{m["categorization"]}] "{m["text"]}" — {m["reason"]}'
+        for m in matches
+    ]
 
-        lines.append(line)
-
-    if not lines:
-        return {"final_output": "No matching rules found."}
-
-    return {"final_output": "Comparison results:\n" + "\n\n".join(lines)}
+    return {
+        "final_output": "Comparison results:\n" + "\n\n".join(lines),
+        "matches": matches,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -156,5 +167,5 @@ if __name__ == "__main__":
         print(f"\n{'=' * 60}")
         print(f"Input: {rule['text']}")
         print("=" * 60)
-        result = graph.invoke({"rule": rule, "retrieved_rules": [], "result": "", "final_output": ""})
+        result = graph.invoke({"rule": rule, "retrieved_rules": [], "result": "", "final_output": "", "matches": []})
         print(result["final_output"])
