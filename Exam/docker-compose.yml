@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: rules-postgres
+    environment:
+      POSTGRES_USER: ${PG_USER:-rules_user}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-rules_pass}
+      POSTGRES_DB: ${PG_DATABASE:-rules_db}
+    ports:
+      - "${PG_PORT:-5436}:5432"
+    volumes:
+      - rules_pg_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+volumes:
+  rules_pg_data:
